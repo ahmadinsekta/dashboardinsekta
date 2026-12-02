@@ -26,6 +26,7 @@ const reinviteSingleUser = async (user) => {
   await sendInvitationEmail(user, tempPassword, { isReinvite: true });
   user.password = tempPassword;
   user.isFirstLogin = true;
+  user.lastReinvitedAt = new Date();
   await user.save();
   console.log(`📧 Email undangan ulang terkirim ke ${user.email}`);
 };
@@ -323,6 +324,7 @@ export const reinviteUser = async (req, res) => {
     res.status(200).json({
       message: `Undangan ulang berhasil dikirim ke ${user.email}`,
       userId: user._id,
+      lastReinvitedAt: user.lastReinvitedAt,
     });
   } catch (error) {
     res.status(res.statusCode === 200 ? 500 : res.statusCode);

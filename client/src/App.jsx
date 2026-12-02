@@ -34,6 +34,7 @@ function App() {
       <Toaster
         position="top-center"
         reverseOrder={false}
+        containerStyle={{ zIndex: 99999 }}
         toastOptions={{
           duration: 3000,
         }}

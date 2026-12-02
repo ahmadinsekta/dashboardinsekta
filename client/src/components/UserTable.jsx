@@ -1,5 +1,5 @@
 // assets
-import { FiMail, FiEdit3, FiTrash2, FiBriefcase, FiSend } from "react-icons/fi";
+import { FiMail, FiEdit3, FiTrash2, FiBriefcase, FiSend, FiClock } from "react-icons/fi";
 
 // features
 import { getImageUrl } from "../utils/imageUrl";
@@ -119,10 +119,24 @@ const UserTable = ({
                         Suspended
                       </span>
                     ) : user.isFirstLogin ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-orange-50 text-orange-600 text-xs font-semibold border border-orange-100">
-                        <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse"></span>{" "}
-                        Belum Aktivasi
-                      </span>
+                      <div className="flex flex-col gap-1">
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-orange-50 text-orange-600 text-xs font-semibold border border-orange-100 w-fit">
+                          <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse"></span>{" "}
+                          Belum Aktivasi
+                        </span>
+                        <span className="text-[11px] text-gray-500 flex items-center gap-1">
+                          <FiClock size={11} className="text-orange-500 shrink-0" />
+                          {user.lastReinvitedAt
+                            ? `Invite ulang: ${new Date(user.lastReinvitedAt).toLocaleString("id-ID", {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}`
+                            : "Belum pernah invite ulang"}
+                        </span>
+                      </div>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-green-50 text-green-600 text-xs font-semibold border border-green-100">
                         Active

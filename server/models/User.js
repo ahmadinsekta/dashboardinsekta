@@ -18,6 +18,7 @@ const UserSchema = new mongoose.Schema(
     companyName: { type: String, default: "" }, // Khusus client
     isActive: { type: Boolean, default: true },
     isFirstLogin: { type: Boolean, default: false },
+    lastReinvitedAt: { type: Date, default: null },
     resetPasswordToken: String,
     resetPasswordExpire: Date,
   },

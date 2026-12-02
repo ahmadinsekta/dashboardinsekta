@@ -2,7 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
 // assets
-import { FiPlus, FiSearch, FiFilter, FiInfo, FiTrash2, FiCheckCircle, FiSend } from "react-icons/fi";
+import {
+  FiPlus,
+  FiSearch,
+  FiFilter,
+  FiInfo,
+  FiTrash2,
+  FiCheckCircle,
+  FiSend,
+  FiAlertTriangle,
+  FiXCircle,
+  FiX,
+} from "react-icons/fi";
 
 // components
 import Breadcrumbs from "../../components/Breadcrumbs";
@@ -28,6 +39,7 @@ const UserManagement = () => {
   const [selectedUser, setSelectedUser] = useState(null);
   const [formData, setFormData] = useState(null); // Data sementara dari modal
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [reinviteNotice, setReinviteNotice] = useState(null); // { type: 'success' | 'warning' | 'error', title, message, failed? }
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -123,27 +135,59 @@ const UserManagement = () => {
 
   const executeReinvite = async () => {
     setIsSubmitting(true);
+    setReinviteNotice(null);
     try {
       if (modalType === "confirm-reinvite") {
         const res = await userService.reinviteUser(selectedUser._id);
-        toast.success(res.message || "Undangan ulang berhasil dikirim!");
+        if (!res || typeof res !== "object" || !res.userId) {
+          throw new Error("Respons server tidak valid. Pastikan backend sudah berjalan/terdeploy.");
+        }
+        const msg = res.message || `Undangan ulang berhasil dikirim ke ${selectedUser.email}`;
+        toast.success(msg, { duration: 5000 });
+        setReinviteNotice({
+          type: "success",
+          title: "Undangan Ulang Terkirim",
+          message: msg,
+        });
       } else {
         const payload =
           modalType === "confirm-reinvite-all"
             ? { allPending: true }
             : { userIds: selectedUserIds };
         const res = await userService.reinviteBulkUsers(payload);
+        if (!res || typeof res !== "object" || res.successCount === undefined) {
+          throw new Error("Respons server tidak valid. Pastikan backend sudah berjalan/terdeploy.");
+        }
         if (res.failedCount > 0) {
-          toast(res.message, { icon: "⚠️" });
+          toast(res.message, { icon: "⚠️", duration: 6000 });
+          setReinviteNotice({
+            type: "warning",
+            title: "Sebagian Undangan Gagal Dikirim",
+            message: res.message,
+            failed: res.failed || [],
+          });
         } else {
-          toast.success(res.message);
+          toast.success(res.message, { duration: 5000 });
+          setReinviteNotice({
+            type: "success",
+            title: "Undangan Ulang Terkirim",
+            message: res.message,
+          });
         }
         setSelectedUserIds([]);
       }
       setModalType(null);
       fetchData();
     } catch (error) {
-      toast.error(error.response?.data?.message || "Gagal mengirim undangan ulang");
+      const errMsg =
+        error.response?.data?.message || error.message || "Gagal mengirim undangan ulang";
+      toast.error(errMsg, { duration: 6000 });
+      setReinviteNotice({
+        type: "error",
+        title: "Gagal Mengirim Undangan Ulang",
+        message: errMsg,
+      });
+      setModalType(null);
     } finally {
       setIsSubmitting(false);
     }
@@ -162,7 +206,20 @@ const UserManagement = () => {
       icon: <FiSend size={30} />,
       iconBg: "bg-orange-100 text-orange-600",
       title: "Invite Ulang User?",
-      description: `Password sementara baru akan dibuat dan dikirim ulang ke email ${selectedUser?.email}.`,
+      description: `Password sementara baru akan dibuat dan dikirim ulang ke email ${selectedUser?.email}.${
+        selectedUser?.lastReinvitedAt
+          ? ` (Invite ulang terakhir: ${new Date(selectedUser.lastReinvitedAt).toLocaleString(
+              "id-ID",
+              {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              }
+            )})`
+          : ""
+      }`,
       btnClass: "bg-orange-500 hover:bg-orange-600",
       onConfirm: executeReinvite,
     },
@@ -245,6 +302,52 @@ const UserManagement = () => {
           </button>
         </div>
       </div>
+
+      {/* NOTIFIKASI HASIL INVITE ULANG */}
+      {reinviteNotice && (
+        <div
+          className={`rounded-xl border p-4 flex items-start justify-between gap-3 shadow-sm ${
+            reinviteNotice.type === "success"
+              ? "bg-green-50 border-green-200 text-green-800"
+              : reinviteNotice.type === "warning"
+              ? "bg-amber-50 border-amber-200 text-amber-800"
+              : "bg-red-50 border-red-200 text-red-800"
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 shrink-0">
+              {reinviteNotice.type === "success" ? (
+                <FiCheckCircle size={20} />
+              ) : reinviteNotice.type === "warning" ? (
+                <FiAlertTriangle size={20} />
+              ) : (
+                <FiXCircle size={20} />
+              )}
+            </div>
+            <div className="text-sm">
+              <div className="font-bold">{reinviteNotice.title}</div>
+              <div className="mt-0.5">{reinviteNotice.message}</div>
+              {reinviteNotice.failed?.length > 0 && (
+                <ul className="mt-2 list-disc list-inside text-xs space-y-0.5">
+                  {reinviteNotice.failed.map((item) => (
+                    <li key={item._id || item.email}>
+                      {item.email}: {item.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReinviteNotice(null)}
+            className="btn btn-xs btn-ghost btn-circle"
+            aria-label="Tutup notifikasi"
+          >
+            <FiX size={16} />
+          </button>
+        </div>
+      )}
 
       {/* FILTERS */}
       <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 flex flex-col md:flex-row gap-4 justify-between items-center">
