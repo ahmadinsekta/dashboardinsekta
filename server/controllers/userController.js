@@ -4,6 +4,32 @@ import { welcomeUserTemplate } from "../utils/emailTemplates.js";
 import sendEmail from "../utils/sendEmail.js";
 import { saveImage, deleteImage } from "../utils/imageProcessor.js";
 
+const generateTempPassword = () => crypto.randomBytes(4).toString("hex");
+
+const sendInvitationEmail = async (user, tempPassword, { isReinvite = false } = {}) => {
+  const loginUrl = `${process.env.CLIENT_URL}/login`;
+  const emailContent = welcomeUserTemplate(user.name, user.email, tempPassword, loginUrl, {
+    isReinvite,
+  });
+
+  await sendEmail({
+    email: user.email,
+    subject: isReinvite
+      ? "Undangan Ulang Akses Dashboard Insekta"
+      : "Selamat Datang di Insekta - Detail Akun Anda",
+    message: emailContent,
+  });
+};
+
+const reinviteSingleUser = async (user) => {
+  const tempPassword = generateTempPassword();
+  await sendInvitationEmail(user, tempPassword, { isReinvite: true });
+  user.password = tempPassword;
+  user.isFirstLogin = true;
+  await user.save();
+  console.log(`📧 Email undangan ulang terkirim ke ${user.email}`);
+};
+
 // @desc    Get all users
 // @route   GET /api/users
 // @access  Private/Admin
@@ -13,6 +39,7 @@ export const getUsers = async (req, res) => {
     const limit = parseInt(req.query.limit) || 10;
     const search = req.query.search || "";
     const role = req.query.role || ""; // Filter by Role
+    const status = req.query.status || ""; // Filter by Status: new | active | suspended
 
     const query = {
       $or: [
@@ -25,13 +52,25 @@ export const getUsers = async (req, res) => {
       query.role = role;
     }
 
-    const totalUsers = await User.countDocuments(query);
+    if (status === "new") {
+      query.isFirstLogin = true;
+      query.isActive = { $ne: false };
+    } else if (status === "active") {
+      query.isFirstLogin = false;
+      query.isActive = true;
+    } else if (status === "suspended") {
+      query.isActive = false;
+    }
 
-    const users = await User.find(query)
-      .select("-password") // Jangan kirim password
-      .sort({ createdAt: -1 }) // Urutkan terbaru
-      .skip((page - 1) * limit)
-      .limit(limit);
+    const [totalUsers, unactivatedCount, users] = await Promise.all([
+      User.countDocuments(query),
+      User.countDocuments({ isFirstLogin: true, isActive: { $ne: false } }),
+      User.find(query)
+        .select("-password") // Jangan kirim password
+        .sort({ createdAt: -1 }) // Urutkan terbaru
+        .skip((page - 1) * limit)
+        .limit(limit),
+    ]);
 
     res.status(200).json({
       users,
@@ -40,6 +79,9 @@ export const getUsers = async (req, res) => {
         totalPages: Math.ceil(totalUsers / limit),
         currentPage: page,
         limit,
+      },
+      summary: {
+        unactivatedCount,
       },
     });
   } catch (error) {
@@ -85,7 +127,7 @@ export const createUserByAdmin = async (req, res) => {
       throw new Error("User sudah terdaftar");
     }
 
-    const tempPassword = crypto.randomBytes(4).toString("hex"); // cth: a1b2c3d4
+    const tempPassword = generateTempPassword();
 
     const user = await User.create({
       name,
@@ -97,16 +139,8 @@ export const createUserByAdmin = async (req, res) => {
     });
 
     if (user) {
-      const loginUrl = `${process.env.CLIENT_URL}/login`;
-      const emailContent = welcomeUserTemplate(user.name, user.email, tempPassword, loginUrl);
-
       try {
-        await sendEmail({
-          email: user.email,
-          subject: "Selamat Datang di Insekta - Detail Akun Anda",
-          message: emailContent,
-        });
-
+        await sendInvitationEmail(user, tempPassword);
         console.log(`📧 Email terkirim ke ${user.email}`);
       } catch (emailError) {
         console.error("Gagal kirim email:", emailError);
@@ -250,6 +284,112 @@ export const deleteUser = async (req, res) => {
       res.status(404);
       throw new Error("User tidak ditemukan");
     }
+  } catch (error) {
+    res.status(res.statusCode === 200 ? 500 : res.statusCode);
+    throw new Error(error.message);
+  }
+};
+
+// @desc    Re-invite single unactivated user
+// @route   POST /api/users/:id/reinvite
+// @access  Private/Admin
+export const reinviteUser = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+
+    if (!user) {
+      res.status(404);
+      throw new Error("User tidak ditemukan");
+    }
+
+    if (!user.isFirstLogin) {
+      res.status(400);
+      throw new Error("User sudah melakukan aktivasi akun");
+    }
+
+    if (user.isActive === false) {
+      res.status(400);
+      throw new Error("Akun user sedang dinonaktifkan");
+    }
+
+    try {
+      await reinviteSingleUser(user);
+    } catch (emailError) {
+      console.error("Gagal kirim email undangan ulang:", emailError);
+      res.status(500);
+      throw new Error("Gagal mengirim email undangan ulang. Silakan coba lagi.");
+    }
+
+    res.status(200).json({
+      message: `Undangan ulang berhasil dikirim ke ${user.email}`,
+      userId: user._id,
+    });
+  } catch (error) {
+    res.status(res.statusCode === 200 ? 500 : res.statusCode);
+    throw new Error(error.message);
+  }
+};
+
+// @desc    Re-invite multiple or all unactivated users
+// @route   POST /api/users/reinvite-bulk
+// @access  Private/Admin
+export const reinviteBulkUsers = async (req, res) => {
+  try {
+    const { userIds, allPending } = req.body || {};
+
+    let targetUsers = [];
+    if (allPending) {
+      targetUsers = await User.find({
+        isFirstLogin: true,
+        isActive: { $ne: false },
+      });
+    } else if (Array.isArray(userIds) && userIds.length > 0) {
+      targetUsers = await User.find({
+        _id: { $in: userIds },
+        isFirstLogin: true,
+        isActive: { $ne: false },
+      });
+    } else {
+      res.status(400);
+      throw new Error("Pilih minimal satu user yang belum aktivasi");
+    }
+
+    if (targetUsers.length === 0) {
+      res.status(400);
+      throw new Error("Tidak ada user yang memenuhi syarat untuk di-invite ulang");
+    }
+
+    let successCount = 0;
+    const failed = [];
+
+    for (const user of targetUsers) {
+      try {
+        await reinviteSingleUser(user);
+        successCount += 1;
+      } catch (err) {
+        console.error(`Gagal reinvite ${user.email}:`, err);
+        failed.push({
+          _id: user._id,
+          email: user.email,
+          reason: err.message || "Gagal mengirim email",
+        });
+      }
+    }
+
+    if (successCount === 0) {
+      res.status(500);
+      throw new Error("Semua pengiriman email undangan ulang gagal");
+    }
+
+    res.status(200).json({
+      message:
+        failed.length > 0
+          ? `${successCount} undangan ulang terkirim, ${failed.length} gagal`
+          : `${successCount} undangan ulang berhasil dikirim`,
+      successCount,
+      failedCount: failed.length,
+      failed,
+    });
   } catch (error) {
     res.status(res.statusCode === 200 ? 500 : res.statusCode);
     throw new Error(error.message);

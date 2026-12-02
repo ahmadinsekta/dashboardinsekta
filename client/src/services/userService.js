@@ -24,6 +24,14 @@ const userService = {
     const response = await api.delete(`/users/${id}`);
     return response.data;
   },
+  reinviteUser: async (id) => {
+    const response = await api.post(`/users/${id}/reinvite`);
+    return response.data;
+  },
+  reinviteBulkUsers: async (payload) => {
+    const response = await api.post("/users/reinvite-bulk", payload);
+    return response.data;
+  },
 };
 
 export default userService;

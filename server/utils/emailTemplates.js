@@ -48,11 +48,18 @@ export const resetPasswordTemplate = (url) => {
   return wrapEmail(content);
 };
 
-export const welcomeUserTemplate = (name, email, password, loginUrl) => {
+export const welcomeUserTemplate = (name, email, password, loginUrl, { isReinvite = false } = {}) => {
+  const heading = isReinvite
+    ? "Undangan Ulang Akses Dashboard Insekta"
+    : "Selamat Datang di Dashboard Insekta!";
+  const intro = isReinvite
+    ? "Admin Insekta telah mengirimkan ulang undangan akses Dashboard Insekta - Pest &amp; Termite Control untuk akun Anda. Berikut adalah kredensial login terbaru Anda:"
+    : "Kamu mendapatkan undangan dari Insekta untuk Akses Dashboard Insekta - Pest &amp; Termite Control. Berikut adalah kredensial login Anda:";
+
   const content = `
-    <h2>Selamat Datang di Dashboard Insekta!</h2>
+    <h2>${heading}</h2>
     <p>Halo <strong>${name}</strong>,</p>
-    <p>Kamu mendapatkan undangan dari Insekta untuk Akses Dashboard Insekta - Pest & Termite Control. Berikut adalah kredensial login Anda:</p>
+    <p>${intro}</p>
     
     <div style="background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0;">
       <p style="margin: 5px 0;"><strong>Email:</strong> ${email}</p>
